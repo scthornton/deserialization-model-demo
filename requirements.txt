@@ -1,0 +1,9 @@
+# Prisma AIRS Model Security Demo - Python Dependencies
+
+# Core dependencies
+model-security-client>=1.0.0
+jupyter>=1.0.0
+notebook>=7.0.0
+
+# Optional: For enhanced notebook experience
+ipywidgets>=8.0.0
