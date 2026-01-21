@@ -61,3 +61,14 @@ htmlcov/
 # Documentation builds
 docs/_build/
 site/
+
+# AI tool artifacts
+.claude/
+CLAUDE.md
+claude.md
+planning.md
+status.md
+notes.md
+todo.md
+*.chat
+*.conversation
