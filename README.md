@@ -1,7 +1,7 @@
 # Prisma AIRS Model Security - Pickle Deserialization Demo
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Jupyter](https://img.shields.io/badge/Jupyter-Notebook-orange.svg)](https://jupyter.org/)
 
 Interactive demonstration of Prisma AIRS Model Security detecting and blocking pickle deserialization attacks (CWE-502) in ML models.
@@ -31,43 +31,104 @@ This repository provides a complete, self-contained Jupyter notebook demonstrati
 
 ### Prerequisites
 
-- Python 3.12 or higher
+- **Python 3.11 or higher.** Prisma AIRS Model Security does not support Python 3.10 or older.
 - Prisma AIRS Model Security account
-- Service account credentials (Client ID, Client Secret, TSG ID)
+- Service account credentials (Client ID, Client Secret, TSG ID) with the `ai_ms_pypi_auth` permission
+- A HuggingFace security group in your own tenant (you will need its UUID)
 - Jupyter Notebook
 
 ### Installation
 
 1. **Clone this repository:**
    ```bash
-   git clone <repository-url>
-   cd prisma-airs-pickle-demo
+   git clone https://github.com/scthornton/deserialization-model-demo.git
+   cd deserialization-model-demo
    ```
 
-2. **Create and activate virtual environment:**
+2. **Provide your credentials:**
    ```bash
-   python3 -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
+   cp .env.template .env
+   # then edit .env and fill in the four values
    ```
 
-3. **Install dependencies:**
+   See [Getting Credentials](#getting-credentials) below for details. If you prefer to
+   export them in your shell instead of using `.env`, that works too.
+
+3. **Run the setup script:**
    ```bash
-   pip install -r requirements.txt
+   ./setup-sdk.sh
    ```
 
-4. **Set environment variables:**
-   ```bash
-   export MODEL_SECURITY_CLIENT_ID="your-client-id"
-   export MODEL_SECURITY_CLIENT_SECRET="your-client-secret"
-   export TSG_ID="your-tsg-id"
-   ```
+   This creates `.venv`, installs the public dependencies from PyPI, authenticates to
+   your tenant's private PyPI index, and installs the `model-security-client` SDK from
+   it. See [Installing the SDK (private index)](#installing-the-sdk-private-index) for
+   why the SDK cannot come from `pip install -r requirements.txt`.
 
-   See [Getting Credentials](#getting-credentials) below for details.
-
-5. **Launch Jupyter:**
+4. **Launch Jupyter:**
    ```bash
+   source .venv/bin/activate
    jupyter notebook demo.ipynb
    ```
+
+## Installing the SDK (private index)
+
+**`model-security-client` is not on public PyPI.** It is distributed from a per-tenant
+private index (Google Artifact Registry) whose URL is issued by the Prisma AIRS
+Management API after an OAuth exchange against your Strata Cloud Manager service
+account. `pip install model-security-client` with default settings will not get you the
+Palo Alto Networks SDK.
+
+Worse, a third party has registered **placeholder packages named `model-security-client`
+and `airs-schemas` on public PyPI**. Any install that lets pip see public PyPI for those
+names is exposed to dependency confusion.
+
+`setup-sdk.sh` handles this in three passes:
+
+1. Public dependencies (`jupyter`, `notebook`, `ipywidgets`, ...) from public PyPI, via
+   `requirements.txt`.
+2. The Palo Alto Networks packages from the private index, using
+   **`--index-url` (private index only), never `--extra-index-url`**.
+3. The SDK's transitive public dependencies from public PyPI, read off the installed
+   metadata.
+
+### Why `--index-url` and not `--extra-index-url`
+
+`--extra-index-url` does not mean "fall back to". pip queries **every** configured index
+and installs the **highest version it finds across all of them**. Because a placeholder
+`model-security-client` already exists on public PyPI, `--extra-index-url` means that the
+moment whoever controls that name publishes a higher version number, pip silently
+installs their package instead of the real SDK. That is a textbook dependency-confusion
+supply chain attack, and it would land in a repo whose entire subject is ML supply chain
+security.
+
+`--index-url` replaces the default index outright, so those package names can only ever
+resolve against your tenant's private registry. Please do not change it back.
+
+### Doing it by hand
+
+If you would rather not use the script:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install --no-cache-dir -r requirements.txt
+
+# Resolve the private index URL (prints a credential-bearing URL, do not log it)
+PYPI_URL="$(./get-pypi-url.sh)"
+
+# Private index ONLY. See "Why --index-url and not --extra-index-url" above.
+pip install --no-cache-dir --index-url "$PYPI_URL" --no-deps \
+    model-security-client airs-schemas modelscan-pai
+
+# Then install the SDK's public dependencies from public PyPI
+pip install --no-cache-dir 'click>=8.1.7' 'httpx>=0.27.0' 'httpx-retries>=0.2.0' \
+    'orjson>=3.9.0' 'packaging>=26.0' 'pydantic>=2.11.7' 'pyjwt>=2.10.1' \
+    'bigtree>=0.31.0'
+# ...plus modelscan-pai's pinned dependencies. `setup-sdk.sh` derives this list from
+# package metadata so it does not go stale; prefer the script.
+```
+
+Always pass `--no-cache-dir`. Querying the private index can poison the pip cache so a
+later `--upgrade` silently no-ops on a stale wheel.
 
 ## Getting Credentials
 
@@ -80,9 +141,17 @@ To obtain Prisma AIRS credentials:
    - Name: `Prisma AIRS Demo`
    - Select appropriate permissions
    - Save and copy the Client ID and Client Secret (shown once!)
+   Grant at minimum: `ai_ms_pypi_auth` (needed to reach the private PyPI index),
+   `ai_ms.scans`, and `ai_ms.security_groups`.
 3. **Get TSG ID:**
    - Navigate to: Tenant Management
    - Copy your Tenant Service Group (TSG) ID
+4. **Create a security group and copy its UUID:**
+   - Navigate to: Insights -> Prisma AIRS -> Model Security -> Security Groups
+   - Create a group with **HuggingFace** as the source type
+   - Copy its UUID into `MODEL_SECURITY_SECURITY_GROUP_UUID`
+   - There is no shared or default UUID. The notebook will refuse to run without
+     one of your own.
 
 ## Demo Flow
 
@@ -161,24 +230,25 @@ Prisma AIRS blocks the pickle **file format** itself, not just specific exploits
 ## Repository Structure
 
 ```
-prisma-airs-pickle-demo/
+deserialization-model-demo/
 ├── README.md                    # This file
 ├── demo.ipynb                   # Main Jupyter notebook demo
-├── requirements.txt             # Python dependencies
+├── requirements.txt             # Public Python dependencies
+├── setup-sdk.sh                 # Creates .venv and installs the SDK
+├── get-pypi-url.sh              # Resolves the private PyPI index URL
+├── .env.template                # Credential template, copy to .env
 ├── LICENSE                      # MIT License
 ├── .gitignore                   # Git ignore rules
 ├── SECURITY.md                  # Security policy
 ├── CONTRIBUTING.md              # Contribution guidelines
 └── docs/
     ├── SETUP.md                 # Detailed setup instructions
-    ├── TROUBLESHOOTING.md       # Common issues and solutions
     └── TECHNICAL_ANALYSIS.md    # In-depth technical analysis
 ```
 
 ## Documentation
 
-- **[Setup Guide](docs/SETUP.md)** - Detailed installation and configuration
-- **[Troubleshooting](docs/TROUBLESHOOTING.md)** - Common issues and solutions
+- **[Setup Guide](docs/SETUP.md)** - Detailed installation, configuration, and troubleshooting
 - **[Technical Analysis](docs/TECHNICAL_ANALYSIS.md)** - Deep dive into detection mechanisms
 
 ## Use Cases

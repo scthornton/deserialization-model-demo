@@ -52,6 +52,13 @@ env/
 *token*
 .env.*
 
+# ...but the credential TEMPLATE carries no secrets and must be tracked, so it
+# has to be re-included after the broad .env / .env.* / *.env rules above.
+!.env.template
+
+# Scratch file written by setup-sdk.sh while resolving SDK dependencies
+.sdk-deps.txt
+
 # Test outputs
 test-results/
 coverage/

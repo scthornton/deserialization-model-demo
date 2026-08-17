@@ -117,7 +117,7 @@ These UUIDs appear in the repository and are **SAFE** (public examples):
 
 | UUID | Purpose | Safe? |
 |------|---------|-------|
-| `ceb2f363-0166-4872-a44e-f92f684f8a09` | HuggingFace Security Group UUID | ✅ Public |
+| `00000000-0000-0000-0000-000000000000` | HuggingFace Security Group UUID placeholder (supply your own) | ✅ Placeholder |
 | `8eb72897-f53d-4cfb-8a48-32d614a5c920` | Scan ID example | ✅ Example |
 | `550e8400-e29b-41d4-a716-446655440000` | Generic UUID placeholder | ✅ Example |
 | `a1b2c3d4-e5f6-7890-abcd-ef1234567890` | CLIENT_SECRET placeholder | ✅ Example |

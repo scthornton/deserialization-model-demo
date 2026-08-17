@@ -1,9 +1,23 @@
-# Prisma AIRS Model Security Demo - Python Dependencies
+# Prisma AIRS Model Security Demo - public Python dependencies
+#
+# NOTE: model-security-client is deliberately NOT listed here.
+#
+# The Palo Alto Networks model-security-client SDK is not published on public
+# PyPI. It is served from a per-tenant PRIVATE index that requires an OAuth
+# exchange against your Strata Cloud Manager service account. A third party has
+# registered a placeholder package under the same name on public PyPI, so
+# "pip install -r requirements.txt" alone would either fail or pull the wrong
+# package.
+#
+# Install the SDK with ./setup-sdk.sh, which resolves the private index URL and
+# installs from it with --index-url (private index only). See the README section
+# "Installing the SDK (private index)".
 
-# Core dependencies
-model-security-client>=1.0.0
 jupyter>=1.0.0
 notebook>=7.0.0
 
-# Optional: For enhanced notebook experience
+# Used by setup-sdk.sh to read the SDK's dependency metadata.
+packaging>=23.0
+
+# Optional: for enhanced notebook experience
 ipywidgets>=8.0.0

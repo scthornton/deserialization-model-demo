@@ -15,7 +15,7 @@ Complete installation and configuration guide for the Prisma AIRS Pickle Demo.
 
 ### Minimum Requirements
 
-- **Python:** 3.12 or higher
+- **Python:** 3.11 or higher (Prisma AIRS Model Security does not support 3.10 or older)
 - **Operating System:** macOS, Linux, or Windows
 - **Memory:** 2GB RAM (4GB recommended)
 - **Disk Space:** 500MB free space
@@ -33,43 +33,73 @@ Complete installation and configuration guide for the Prisma AIRS Pickle Demo.
 ### Step 1: Clone Repository
 
 ```bash
-git clone https://github.com/paloaltonetworks/prisma-airs-pickle-demo.git
-cd prisma-airs-pickle-demo
+git clone https://github.com/scthornton/deserialization-model-demo.git
+cd deserialization-model-demo
 ```
 
-### Step 2: Create Virtual Environment
-
-**macOS/Linux:**
-```bash
-python3 -m venv venv
-source venv/bin/activate
-```
-
-**Windows:**
-```cmd
-python -m venv venv
-venv\Scripts\activate
-```
-
-### Step 3: Install Dependencies
+### Step 2: Provide Credentials
 
 ```bash
-pip install --upgrade pip
-pip install -r requirements.txt
+cp .env.template .env
+# edit .env and fill in MODEL_SECURITY_CLIENT_ID, MODEL_SECURITY_CLIENT_SECRET,
+# TSG_ID, and MODEL_SECURITY_SECURITY_GROUP_UUID
 ```
 
-**Expected output:**
+See [Obtaining Credentials](#obtaining-credentials) below.
+
+### Step 3: Run the Setup Script
+
+```bash
+./setup-sdk.sh
 ```
-Successfully installed model-security-client-1.0.0 jupyter-1.0.0 ...
+
+`setup-sdk.sh` creates `.venv`, installs the public dependencies, authenticates to your
+tenant's private PyPI index, and installs `model-security-client` from it.
+
+**Expected tail of output:**
 ```
+Verifying installation...
+  model-security-client 1.1.x
+  SDK imports OK
+No broken requirements found.
+
+Setup complete.
+```
+
+Then activate it:
+
+```bash
+source .venv/bin/activate
+```
+
+### Why not just `pip install -r requirements.txt`?
+
+Because `model-security-client` is **not published on public PyPI**. It is served from a
+per-tenant private index whose URL the Prisma AIRS Management API issues after an OAuth
+exchange against your service account. `requirements.txt` therefore lists only the public
+dependencies.
+
+There is also an active dependency-confusion hazard: a third party has registered
+placeholder packages named `model-security-client` and `airs-schemas` on public PyPI. The
+install must use `--index-url` (private index only) for those names, **never**
+`--extra-index-url`, because `--extra-index-url` makes pip pick the highest version
+across all indexes and would hand the install to whoever controls the public name the
+moment they bump their version number. See the README section "Installing the SDK
+(private index)".
+
+**Windows note:** `setup-sdk.sh` is a bash script. Run it under WSL or Git Bash, or
+follow the manual steps in the README under "Doing it by hand" using
+`.venv\Scripts\activate`.
 
 ## Obtaining Credentials
 
-You need three pieces of information to use Prisma AIRS:
+You need four pieces of information to use Prisma AIRS:
 
 1. **MODEL_SECURITY_CLIENT_ID** - Service account client ID
 2. **MODEL_SECURITY_CLIENT_SECRET** - Service account secret
 3. **TSG_ID** - Tenant Service Group ID
+4. **MODEL_SECURITY_SECURITY_GROUP_UUID** - UUID of a HuggingFace security group in your
+   own tenant. Tenant specific, there is no shared default.
 
 ### Getting Credentials from Strata Cloud Manager
 
@@ -117,6 +147,7 @@ Add to `~/.bashrc` or `~/.zshrc`:
 export MODEL_SECURITY_CLIENT_ID="AIRS@1234567890.iam.panserviceaccount.com"
 export MODEL_SECURITY_CLIENT_SECRET="your-secret-here"
 export TSG_ID="1234567890"
+export MODEL_SECURITY_SECURITY_GROUP_UUID="your-security-group-uuid"
 ```
 
 Then reload:
@@ -131,6 +162,7 @@ Set permanently via System Properties:
 setx MODEL_SECURITY_CLIENT_ID "AIRS@1234567890.iam.panserviceaccount.com"
 setx MODEL_SECURITY_CLIENT_SECRET "your-secret-here"
 setx TSG_ID "1234567890"
+setx MODEL_SECURITY_SECURITY_GROUP_UUID "your-security-group-uuid"
 ```
 
 Or set for current session:
@@ -138,18 +170,25 @@ Or set for current session:
 set MODEL_SECURITY_CLIENT_ID=AIRS@1234567890.iam.panserviceaccount.com
 set MODEL_SECURITY_CLIENT_SECRET=your-secret-here
 set TSG_ID=1234567890
+set MODEL_SECURITY_SECURITY_GROUP_UUID=your-security-group-uuid
 ```
 
-### Option 2: .env File (Local Development)
+### Option 2: .env File (Recommended for this demo)
 
-Create `.env` file in project root:
+`setup-sdk.sh` reads `.env` automatically. Copy the template and fill it in:
+```bash
+cp .env.template .env
+```
+
 ```bash
 MODEL_SECURITY_CLIENT_ID=AIRS@1234567890.iam.panserviceaccount.com
 MODEL_SECURITY_CLIENT_SECRET=your-secret-here
 TSG_ID=1234567890
+MODEL_SECURITY_SECURITY_GROUP_UUID=your-security-group-uuid
 ```
 
-Then load in Python:
+Jupyter does not read `.env` on its own. Either export the variables in the shell you
+launch Jupyter from, or load them in the notebook:
 ```python
 from dotenv import load_dotenv
 load_dotenv()
@@ -164,14 +203,20 @@ load_dotenv()
 ```bash
 echo $MODEL_SECURITY_CLIENT_ID
 echo $TSG_ID
+echo $MODEL_SECURITY_SECURITY_GROUP_UUID
 # Don't echo the secret for security
 ```
 
 ### Test Python Environment
 
 ```bash
-python3 -c "import model_security_client; print('✅ SDK installed')"
+source .venv/bin/activate
+python -c "import model_security_client; print('✅ SDK installed')"
+python -c "from importlib.metadata import version; print(version('model-security-client'))"
 ```
+
+The version must be 1.x. If it prints `0.0.1`, you installed the public placeholder
+package, not the Palo Alto Networks SDK. See Troubleshooting below.
 
 ### Test Jupyter
 
@@ -193,6 +238,7 @@ In the notebook, run the first cell (Shift+Enter):
 
 ```python
 from model_security_client.api import ModelSecurityAPIClient
+from airs_schemas.constants import EvalOutcome
 from uuid import UUID
 import os
 
@@ -205,15 +251,48 @@ If you see "❌ ERROR: Missing environment variables", review the Configuration 
 
 ### Issue: "No module named 'model_security_client'"
 
-**Solution:**
+`pip install model-security-client` on its own does **not** work. The package is not on
+public PyPI, and the name is squatted there by an unrelated placeholder package.
+
+**Solution:** run the setup script, which resolves your tenant's private index and
+installs from it:
 ```bash
-pip install model-security-client
+./setup-sdk.sh
+source .venv/bin/activate
 ```
 
-If that fails, you may need the PyPI index URL:
+If `setup-sdk.sh` fails at the authentication step, the service account is usually
+missing the `ai_ms_pypi_auth` permission. You can test the index resolution on its own:
 ```bash
-# Contact Palo Alto Networks support for PyPI credentials
+./get-pypi-url.sh > /dev/null && echo "private index reachable"
 ```
+(Do not print the URL itself, it embeds a credential.)
+
+### Issue: pip installed version 0.0.1 of `model-security-client`
+
+You resolved against public PyPI, which only has an unrelated placeholder at 0.0.1.
+Uninstall it and re-run `./setup-sdk.sh`:
+```bash
+pip uninstall -y model-security-client airs-schemas
+pip cache purge
+./setup-sdk.sh
+```
+
+Always use `--no-cache-dir` when installing from the private index. A cached wheel from a
+public-PyPI query can make a later `--upgrade` silently no-op on the wrong package.
+
+### Issue: `ResolutionImpossible` when installing from the private index
+
+Expected if you pass `--index-url <private>` without `--no-deps`. The private index
+carries only the Palo Alto Networks packages, not their public dependencies such as
+`click` or `bigtree`. `setup-sdk.sh` installs the public dependencies separately, from
+public PyPI. Do not "fix" this by adding `--extra-index-url`; see the README for why.
+
+### Issue: "MODEL_SECURITY_SECURITY_GROUP_UUID is not set"
+
+The notebook needs a security group from **your own** tenant. Create one in Strata Cloud
+Manager under Insights -> Prisma AIRS -> Model Security -> Security Groups with
+HuggingFace as the source type, then put its UUID in `.env`. There is no shared default.
 
 ### Issue: "Missing environment variables"
 
@@ -266,7 +345,7 @@ Once setup is complete:
 
 2. **Review Documentation:**
    - [Technical Analysis](TECHNICAL_ANALYSIS.md) - Deep dive
-   - [Troubleshooting](TROUBLESHOOTING.md) - Common issues
+   - [Troubleshooting](#troubleshooting) - Common issues, above
 
 3. **Customize:**
    - Scan your own models
@@ -290,7 +369,7 @@ Once setup is complete:
 ## Support
 
 - **Documentation:** https://docs.paloaltonetworks.com/prisma/prisma-airs
-- **Issues:** https://github.com/paloaltonetworks/prisma-airs-pickle-demo/issues
+- **Issues:** https://github.com/scthornton/deserialization-model-demo/issues
 - **Community:** GitHub Discussions
 
 ---

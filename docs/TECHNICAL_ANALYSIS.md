@@ -149,7 +149,7 @@ with open('benign_checkpoint.pkl', 'rb') as f:
 
 **Model:** `scthornton/chronos-benign-pickle-test`
 **Outcome:** BLOCKED 🔴
-**Security Group:** `ceb2f363-0166-4872-a44e-f92f684f8a09` (HuggingFace)
+**Security Group:** your own HuggingFace security group, supplied via `MODEL_SECURITY_SECURITY_GROUP_UUID`
 
 **Scan Output:**
 ```
